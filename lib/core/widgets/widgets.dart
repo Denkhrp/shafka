@@ -1,0 +1,25 @@
+/// Єдина точка входу до спільних віджетів (core/widgets).
+export 'action_footer.dart';
+export 'app_bottom_nav.dart';
+export 'app_dialog.dart';
+export 'app_buttons.dart';
+export 'app_fab.dart';
+export 'app_filter_chip.dart';
+export 'app_screen_scaffold.dart';
+export 'app_search_field.dart';
+export 'app_snackbar.dart';
+export 'app_text_field.dart';
+export 'app_top_bar.dart';
+export 'clothing_card.dart';
+export 'clothing_silhouette.dart';
+export 'info_banner.dart';
+export 'menu_card.dart';
+export 'password_strength_hint.dart';
+export 'user_avatar.dart';
+export 'action_banner.dart';
+export 'app_segmented.dart';
+export 'app_select_field.dart';
+export 'choice_sheets.dart';
+export 'empty_state.dart';
+export 'outfit_widgets.dart';
+export 'weather_icon.dart';
