@@ -116,10 +116,18 @@ class OutfitDetailsScreen extends StatelessWidget {
                                   width: 56,
                                   height: 56,
                                   color: it.silhouette.background,
-                                  padding: const EdgeInsets.all(6),
-                                  child: ClothingSilhouette(
-                                      type: it.silhouette,
-                                      background: it.silhouette.background),
+                                  padding: EdgeInsets.all(it.hasPhoto ? 0 : 6),
+                                  child: it.hasPhoto
+                                      ? Image.network(it.photoUrl!,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              ClothingSilhouette(
+                                                  type: it.silhouette,
+                                                  background:
+                                                      it.silhouette.background))
+                                      : ClothingSilhouette(
+                                          type: it.silhouette,
+                                          background: it.silhouette.background),
                                 ),
                               ),
                               const SizedBox(width: 16),

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../core/services/analytics_service.dart';
+import '../data/models/user_profile.dart';
+import '../data/repositories/users_repository.dart';
 import '../features/auth/data/auth_repository.dart';
 import 'safe_notifier.dart';
 
@@ -12,7 +14,7 @@ enum AuthStatus { unknown, authenticated, unauthenticated }
 /// Методи кидають [AuthFailure] — екрани показують помилку біля поля чи у snackbar.
 /// Поки триває запит, [isBusy] == true (кнопки показують спінер).
 class AuthProvider extends SafeNotifier {
-  AuthProvider(this._repo) {
+  AuthProvider(this._repo, this._users) {
     _user = _repo.currentUser;
     _status = _user == null ? AuthStatus.unknown : AuthStatus.authenticated;
     _sub = _repo.userChanges().listen((user) {
@@ -24,6 +26,7 @@ class AuthProvider extends SafeNotifier {
   }
 
   final AuthRepository _repo;
+  final UsersRepository _users;
   StreamSubscription<User?>? _sub;
 
   AuthStatus _status = AuthStatus.unknown;
@@ -59,7 +62,20 @@ class AuthProvider extends SafeNotifier {
   }) =>
       _guard(() async {
         await _repo.signUp(name: name, email: email, password: password);
-        await AnalyticsService.logSignUp(_repo.currentUser?.uid);
+        final user = _repo.currentUser;
+        if (user != null) {
+          // Профіль у Firestore (колекція users). Збій запису не скасовує реєстрацію:
+          // ProfileProvider тимчасово покаже дані з Firebase Authentication.
+          try {
+            await _users.saveProfile(UserProfile(
+              uid: user.uid,
+              name: name.trim(),
+              email: email.trim(),
+              createdAt: user.metadata.creationTime ?? DateTime.now(),
+            ));
+          } catch (_) {}
+        }
+        await AnalyticsService.logSignUp(user?.uid);
       });
 
   Future<void> sendPasswordReset(String email) => _guard(() async {

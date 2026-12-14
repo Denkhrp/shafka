@@ -1,5 +1,5 @@
 name: shafka
-description: "Шафка — планування образів. Лабораторна робота №5."
+description: "Шафка — планування образів. Лабораторна робота №7."
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -13,6 +13,10 @@ dependencies:
   firebase_auth: ^5.3.1
   firebase_analytics: ^11.3.3
   firebase_crashlytics: ^4.1.3
+  cloud_firestore: ^5.4.4
+  supabase_flutter: ^2.8.0
+  image_picker: ^1.1.2
+  http: ^1.2.2
   flutter_localizations:
     sdk: flutter
   provider: ^6.1.2

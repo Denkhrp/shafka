@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "303520305416",
+    "project_id": "shafka-d8898",
+    "storage_bucket": "shafka-d8898.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:303520305416:android:dea3b55d694ae2af501cbd",
+        "android_client_info": {
+          "package_name": "com.example.shafka"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC8VCDsg_zqFSUmC_Ior8ZyOmhV6xZ4vYc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:303520305416:android:2ac281d147bed7b9501cbd",
+        "android_client_info": {
+          "package_name": "com.example.shafka.dev"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC8VCDsg_zqFSUmC_Ior8ZyOmhV6xZ4vYc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

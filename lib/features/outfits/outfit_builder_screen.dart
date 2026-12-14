@@ -3,31 +3,45 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/utils/id_generator.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/models/category.dart';
 import '../../data/models/outfit.dart';
+import '../../data/repositories/outfits_repository.dart';
 import '../../state/auth_provider.dart';
+import '../../state/outfit_editor_provider.dart';
 import '../../state/outfits_provider.dart';
 import '../../state/wardrobe_provider.dart';
 
 /// Конструктор комплекту (екран 11): прев'ю «Ваш образ», вибір речей
 /// (фільтр за категорією + сітка), назва. [outfitId] == null — новий комплект.
-class OutfitBuilderScreen extends StatefulWidget {
+class OutfitBuilderScreen extends StatelessWidget {
   const OutfitBuilderScreen({super.key, this.outfitId});
 
   final String? outfitId;
 
   @override
-  State<OutfitBuilderScreen> createState() => _OutfitBuilderScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider(
+      create: (ctx) => OutfitEditorProvider(ctx.read<OutfitsRepository>()),
+      child: _OutfitBuilderView(outfitId: outfitId),
+    );
+  }
 }
 
-class _OutfitBuilderScreenState extends State<OutfitBuilderScreen> {
+class _OutfitBuilderView extends StatefulWidget {
+  const _OutfitBuilderView({this.outfitId});
+
+  final String? outfitId;
+
+  @override
+  State<_OutfitBuilderView> createState() => _OutfitBuilderViewState();
+}
+
+class _OutfitBuilderViewState extends State<_OutfitBuilderView> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
 
   bool _initialised = false;
-  bool _saving = false;
   Outfit? _editing;
   final List<String> _selectedIds = [];
   Category? _filter; // null = «Усі»
@@ -62,49 +76,39 @@ class _OutfitBuilderScreenState extends State<OutfitBuilderScreen> {
   }
 
   Future<void> _save() async {
-    if (_saving) return;
+    final editor = context.read<OutfitEditorProvider>();
+    if (editor.isBusy) return;
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
     if (_selectedIds.isEmpty) {
       AppSnackbar.show(context, 'Оберіть хоча б одну річ');
       return;
     }
-
-    final outfits = context.read<OutfitsProvider>();
-    final ownerId = context.read<AuthProvider>().uid ?? 'local';
+    final ownerId = context.read<AuthProvider>().uid;
+    if (ownerId == null) return;
     final messenger = ScaffoldMessenger.of(context);
 
-    setState(() => _saving = true);
-    try {
-      final base = _editing;
-      if (base != null) {
-        await outfits.update(
-            base.copyWith(name: _name.text.trim(), itemIds: [..._selectedIds]));
-      } else {
-        await outfits.add(Outfit(
-          id: IdGenerator.next(),
-          name: _name.text.trim(),
-          itemIds: [..._selectedIds],
-          ownerId: ownerId,
-          createdAt: DateTime.now(),
-        ));
-      }
-      if (!mounted) return;
+    final saved = await editor.save(
+      existing: _editing,
+      ownerId: ownerId,
+      name: _name.text.trim(),
+      itemIds: [..._selectedIds],
+    );
+    if (!mounted) return;
+    if (saved != null) {
       Navigator.of(context).pop();
       AppSnackbar.showOn(
           messenger, _isEdit ? 'Зміни збережено' : 'Комплект збережено');
-    } catch (_) {
-      if (mounted) {
-        AppSnackbar.show(context, 'Не вдалося зберегти. Спробуйте ще раз.');
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
+    } else {
+      AppSnackbar.show(context,
+          editor.errorMessage ?? 'Не вдалося зберегти. Спробуйте ще раз.');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final wardrobe = context.watch<WardrobeProvider>();
+    final saving = context.watch<OutfitEditorProvider>().isBusy;
     final selectedItems = wardrobe.itemsByIds(_selectedIds);
     final available = wardrobe.items
         .where((i) => _filter == null || i.categoryId == _filter!.id)
@@ -118,7 +122,7 @@ class _OutfitBuilderScreenState extends State<OutfitBuilderScreen> {
       footer: ActionFooter(
         primaryLabel: 'Зберегти комплект',
         onPrimary: _save,
-        isLoading: _saving,
+        isLoading: saving,
         secondaryLabel: 'Скасувати',
         onSecondary: () => Navigator.of(context).pop(),
       ),
@@ -242,7 +246,7 @@ class _OutfitBuilderScreenState extends State<OutfitBuilderScreen> {
             AppTextField(
               label: 'Назва комплекту *',
               controller: _name,
-              enabled: !_saving,
+              enabled: !saving,
               textInputAction: TextInputAction.done,
               validator: (v) => (v == null || v.trim().isEmpty)
                   ? 'Введіть назву комплекту'

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
@@ -12,12 +14,14 @@ class UserAvatar extends StatelessWidget {
     this.showOnlineDot = false,
     this.showCameraBadge = false,
     this.imageUrl,
+    this.imageBytes,
   });
 
   final String initials;
   final double size;
   final bool showOnlineDot;
   final bool showCameraBadge;
+  final Uint8List? imageBytes; // щойно обране фото (ще не завантажене)
   final String? imageUrl; // HTTPS-фото; якщо немає чи не завантажилось — ініціали
 
   Widget _initialsText() => Text(
@@ -43,7 +47,12 @@ class UserAvatar extends StatelessWidget {
             alignment: Alignment.center,
             decoration: const BoxDecoration(
                 color: AppColors.secondaryContainer, shape: BoxShape.circle),
-            child: (imageUrl != null && imageUrl!.isNotEmpty)
+            child: imageBytes != null
+                ? ClipOval(
+                    child: Image.memory(imageBytes!,
+                        width: size, height: size, fit: BoxFit.cover),
+                  )
+                : (imageUrl != null && imageUrl!.isNotEmpty)
                 ? ClipOval(
                     child: Image.network(
                       imageUrl!,

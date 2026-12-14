@@ -1,19 +1,20 @@
 import 'dart:async';
 
 import '../core/utils/formatters.dart';
-import '../core/utils/id_generator.dart';
 import '../data/models/planned_outfit.dart';
-import '../data/repositories/planned_outfit_repository.dart';
+import '../data/repositories/planned_outfits_repository.dart';
 import 'safe_notifier.dart';
 
-/// Календар: заплановані образи (на день — один запис), вибрана дата та місяць.
+/// Календар: заплановані образи з Firestore (на день — один документ),
+/// вибрана дата та місяць.
 class PlannerProvider extends SafeNotifier {
   PlannerProvider(this._repo)
       : _selected = dateOnly(DateTime.now()),
         _visibleMonth = DateTime(DateTime.now().year, DateTime.now().month);
 
-  final PlannedOutfitRepository _repo;
+  final PlannedOutfitsRepository _repo;
 
+  StreamSubscription<List<PlannedOutfit>>? _sub;
   String? _ownerId;
   final Map<String, PlannedOutfit> _byDay = {};
   LoadStatus _status = LoadStatus.idle;
@@ -41,6 +42,8 @@ class PlannerProvider extends SafeNotifier {
 
   void attachOwner(String? uid) {
     if (uid == _ownerId) return;
+    _sub?.cancel();
+    _sub = null;
     _ownerId = uid;
     _byDay.clear();
     _error = null;
@@ -49,75 +52,70 @@ class PlannerProvider extends SafeNotifier {
       Future.microtask(notifyListeners);
     } else {
       _status = LoadStatus.loading;
-      Future.microtask(load);
+      Future.microtask(_subscribe);
     }
   }
 
-  Future<void> load() async {
+  void _subscribe() {
     final owner = _ownerId;
     if (owner == null) return;
-    _status = LoadStatus.loading;
-    _error = null;
-    notifyListeners();
-    try {
-      final data = await _repo.fetchAll(owner);
-      if (owner != _ownerId) return;
-      _byDay
-        ..clear()
-        ..addEntries(data.map((p) => MapEntry(dateKey(p.date), p)));
-      _status = LoadStatus.ready;
-    } catch (_) {
-      if (owner != _ownerId) return;
-      _status = LoadStatus.error;
-      _error = 'Не вдалося завантажити календар. Спробуйте ще раз.';
-    }
-    notifyListeners();
+    _sub?.cancel();
+    _sub = _repo.watchPlanned(owner).listen(
+      (data) {
+        if (owner != _ownerId) return;
+        _byDay
+          ..clear()
+          ..addEntries(data.map((p) => MapEntry(dateKey(p.date), p)));
+        _status = LoadStatus.ready;
+        _error = null;
+        notifyListeners();
+      },
+      onError: (Object _) {
+        if (owner != _ownerId) return;
+        _status = LoadStatus.error;
+        _error = 'Не вдалося завантажити календар. Спробуйте ще раз.';
+        notifyListeners();
+      },
+    );
   }
 
-  /// Планує комплект на день (замінює наявний запис).
+  Future<void> load() async => _subscribe();
+
+  /// Планує комплект на день: документ `<uid>_<дата>` замінюється цілком.
   Future<void> plan(DateTime date, String outfitId) {
+    final owner = _ownerId;
+    if (owner == null) return Future.value();
     final day = dateOnly(date);
-    final existing = planFor(day);
-    final entry = existing?.copyWith(outfitId: outfitId) ??
-        PlannedOutfit(
-          id: IdGenerator.next(),
-          date: day,
-          outfitId: outfitId,
-          ownerId: _ownerId ?? 'local',
-        );
-    _byDay[dateKey(day)] = entry;
-    notifyListeners();
-    return _persist();
+    return _repo.setPlan(PlannedOutfit(
+      id: FirestorePlannedOutfitsRepository.idFor(owner, day),
+      date: day,
+      outfitId: outfitId,
+      ownerId: owner,
+    ));
   }
 
   /// Прибирає образ із дня; повертає видалений запис (для «Скасувати»).
   PlannedOutfit? remove(DateTime date) {
-    final removed = _byDay.remove(dateKey(date));
-    if (removed != null) {
-      notifyListeners();
-      unawaited(_persist());
-    }
+    final removed = planFor(date);
+    if (removed != null) unawaited(_repo.deletePlan(removed.id).catchError((_) {}));
     return removed;
   }
 
-  Future<void> restore(PlannedOutfit entry) {
-    _byDay[dateKey(entry.date)] = entry;
-    notifyListeners();
-    return _persist();
-  }
+  Future<void> restore(PlannedOutfit entry) => _repo.setPlan(entry);
 
   /// Видалений комплект знімається з календаря.
   Future<void> removeByOutfit(String outfitId) {
-    final before = _byDay.length;
-    _byDay.removeWhere((_, p) => p.outfitId == outfitId);
-    if (_byDay.length == before) return Future.value();
-    notifyListeners();
-    return _persist();
+    final ids = _byDay.values
+        .where((p) => p.outfitId == outfitId)
+        .map((p) => p.id)
+        .toList();
+    if (ids.isEmpty) return Future.value();
+    return _repo.deleteMany(ids);
   }
 
-  Future<void> _persist() async {
-    final owner = _ownerId;
-    if (owner == null) return;
-    await _repo.saveAll(owner, _byDay.values.toList());
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 }

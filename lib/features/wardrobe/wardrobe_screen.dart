@@ -178,6 +178,7 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
                         category: it.category.name,
                         type: it.silhouette,
                         imageBackground: it.silhouette.background,
+                        photoUrl: it.photoUrl,
                         onTap: () => _openItem(it.id),
                       );
                     },

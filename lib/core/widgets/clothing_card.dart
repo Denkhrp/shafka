@@ -13,6 +13,7 @@ class ClothingCard extends StatelessWidget {
     required this.category,
     required this.type,
     required this.imageBackground,
+    this.photoUrl,
     this.onTap,
   });
 
@@ -20,6 +21,7 @@ class ClothingCard extends StatelessWidget {
   final String category;
   final ClothingType type;
   final Color imageBackground;
+  final String? photoUrl; // фото з хмарного сховища; без нього — силует
   final VoidCallback? onTap;
 
   @override
@@ -40,7 +42,14 @@ class ClothingCard extends StatelessWidget {
               aspectRatio: 1,
               child: ColoredBox(
                 color: imageBackground,
-                child: ClothingSilhouette(type: type, background: imageBackground),
+                child: (photoUrl != null && photoUrl!.isNotEmpty)
+                    ? Image.network(
+                        photoUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => ClothingSilhouette(
+                            type: type, background: imageBackground),
+                      )
+                    : ClothingSilhouette(type: type, background: imageBackground),
               ),
             ),
             Expanded(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/services/crash_reporting.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/utils/user_text.dart';
@@ -70,6 +71,14 @@ class ProfileScreen extends StatelessWidget {
                         ),
                       ]),
                       const SizedBox(height: 24),
+                      // Поточна конфігурація збірки (dev / prod).
+                      Builder(builder: (context) {
+                        final config = context.read<AppConfig>();
+                        return Text(
+                          '${config.appName} \u00B7 середовище: ${config.label}',
+                          style: AppText.caption,
+                        );
+                      }),
                       // ТИМЧАСОВО: для демонстрації Crashlytics у звіті.
                       AppTextButton(
                         label: 'Згенерувати тестову помилку',

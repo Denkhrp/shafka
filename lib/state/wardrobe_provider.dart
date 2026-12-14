@@ -3,19 +3,23 @@ import 'dart:async';
 import '../data/local/local_storage.dart';
 import '../data/models/category.dart';
 import '../data/models/item.dart';
-import '../data/repositories/item_repository.dart';
+import '../data/repositories/items_repository.dart';
+import '../data/repositories/photo_storage_repository.dart';
 import 'safe_notifier.dart';
 
-/// Речі гардероба: завантаження списку (п. 3.3), фільтр/пошук, створення,
-/// редагування та видалення (п. 3.4). Дані окремі для кожного користувача.
+/// Речі гардероба: підписка на Firestore (ЛР7, п. 6), фільтр і пошук.
+/// Створення й редагування — в ItemEditorProvider, видалення — тут.
+/// Дані окремі для кожного користувача (uid із AuthProvider).
 class WardrobeProvider extends SafeNotifier {
-  WardrobeProvider(this._repo, this._storage) {
+  WardrobeProvider(this._repo, this._photos, this._storage) {
     _category = Category.tryById(_storage.getString(StorageKeys.wardrobeFilter));
   }
 
-  final ItemRepository _repo;
+  final ItemsRepository _repo;
+  final PhotoStorageRepository _photos;
   final LocalStorage _storage;
 
+  StreamSubscription<List<Item>>? _sub;
   String? _ownerId;
   List<Item> _items = const [];
   LoadStatus _status = LoadStatus.idle;
@@ -30,18 +34,16 @@ class WardrobeProvider extends SafeNotifier {
   String get query => _query;
   int get totalCount => _items.length;
 
-  /// Відфільтровані речі, найновіші зверху.
+  /// Відфільтровані речі (потік Firestore вже відсортований: нові зверху).
   List<Item> get visibleItems {
     final q = _query.trim().toLowerCase();
-    final list = _items.where((i) {
+    return _items.where((i) {
       final byCategory = _category == null || i.categoryId == _category!.id;
       final byQuery = q.isEmpty ||
           i.name.toLowerCase().contains(q) ||
           i.color.toLowerCase().contains(q);
       return byCategory && byQuery;
-    }).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return list;
+    }).toList();
   }
 
   Item? byId(String? id) {
@@ -51,42 +53,63 @@ class WardrobeProvider extends SafeNotifier {
     return null;
   }
 
-  /// Речі за списком id (зберігає порядок, пропускає видалені).
   List<Item> itemsByIds(List<String> ids) =>
       ids.map(byId).whereType<Item>().toList();
 
   /// Викликається ProxyProvider-ом при зміні користувача.
   void attachOwner(String? uid) {
     if (uid == _ownerId) return;
+    _sub?.cancel();
+    _sub = null;
     _ownerId = uid;
     _items = const [];
     _error = null;
     if (uid == null) {
       _status = LoadStatus.idle;
-      Future.microtask(notifyListeners);
+      Future.microtask(notifyListeners); // не сповіщаємо під час build
     } else {
       _status = LoadStatus.loading;
-      Future.microtask(load); // не сповіщаємо під час build
+      Future.microtask(_subscribe);
     }
   }
 
-  Future<void> load() async {
+  void _subscribe([Completer<void>? firstEvent]) {
     final owner = _ownerId;
     if (owner == null) return;
-    if (_items.isEmpty) _status = LoadStatus.loading;
-    _error = null;
-    notifyListeners();
-    try {
-      final data = await _repo.fetchAll(owner);
-      if (owner != _ownerId) return;
-      _items = data;
-      _status = LoadStatus.ready;
-    } catch (_) {
-      if (owner != _ownerId) return;
-      _status = LoadStatus.error;
-      _error = 'Не вдалося завантажити гардероб. Спробуйте ще раз.';
+    _sub?.cancel();
+    void done() {
+      if (firstEvent != null && !firstEvent.isCompleted) firstEvent.complete();
     }
-    notifyListeners();
+
+    _sub = _repo.watchItems(owner).listen(
+      (data) {
+        if (owner != _ownerId) return;
+        _items = data;
+        _status = LoadStatus.ready;
+        _error = null;
+        notifyListeners();
+        done();
+      },
+      onError: (Object _) {
+        if (owner != _ownerId) return;
+        _status = LoadStatus.error;
+        _error = 'Не вдалося завантажити гардероб. Спробуйте ще раз.';
+        notifyListeners();
+        done();
+      },
+    );
+  }
+
+  /// Pull-to-refresh / «Повторити»: повторна підписка.
+  Future<void> load() {
+    if (_ownerId == null) return Future.value();
+    if (_items.isEmpty) {
+      _status = LoadStatus.loading;
+      notifyListeners();
+    }
+    final first = Completer<void>();
+    _subscribe(first);
+    return first.future.timeout(const Duration(seconds: 6), onTimeout: () {});
   }
 
   void setCategory(Category? category) {
@@ -103,33 +126,25 @@ class WardrobeProvider extends SafeNotifier {
     notifyListeners();
   }
 
-  /// «Скинути пошук»: прибирає і запит, і фільтр категорії.
   void resetFilters() {
     _query = '';
     setCategory(null);
   }
 
-  Future<void> add(Item item) => _commit([item, ..._items]);
-
-  Future<void> update(Item item) =>
-      _commit([for (final i in _items) i.id == item.id ? item : i]);
-
-  Future<void> delete(String id) =>
-      _commit(_items.where((i) => i.id != id).toList());
-
-  /// Оптимістичне оновлення: список змінюється одразу, при збої — відкат.
-  Future<void> _commit(List<Item> next) async {
-    final owner = _ownerId;
-    if (owner == null) throw StateError('Користувач не авторизований');
-    final previous = _items;
-    _items = next;
-    notifyListeners();
-    try {
-      await _repo.saveAll(owner, next);
-    } catch (_) {
-      _items = previous;
-      notifyListeners();
-      rethrow;
+  /// Видаляє документ і файл фото. Список оновиться через потік Firestore.
+  Future<void> delete(Item item) async {
+    await _repo.deleteItem(item.id);
+    final path = item.photoPath;
+    if (path != null) {
+      try {
+        await _photos.delete(path);
+      } catch (_) {} // файл можна прибрати пізніше, річ уже видалена
     }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 }

@@ -1,4 +1,7 @@
-/// Запланований образ: на один день — один запис.
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// Запланований образ — документ колекції `plannedOutfits`.
+/// Ідентифікатор `<uid>_<yyyy-MM-dd>` гарантує: на один день — один запис.
 class PlannedOutfit {
   const PlannedOutfit({
     required this.id,
@@ -19,20 +22,21 @@ class PlannedOutfit {
         outfitId: outfitId ?? this.outfitId,
       );
 
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'date': date.toIso8601String(),
+  Map<String, dynamic> toFirestore() => {
+        'date': Timestamp.fromDate(date),
         'outfitId': outfitId,
         'ownerId': ownerId,
       };
 
-  factory PlannedOutfit.fromJson(Map<String, dynamic> json) {
-    final d = DateTime.parse(json['date'] as String);
+  factory PlannedOutfit.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data() ?? const <String, dynamic>{};
+    final ts = d['date'];
+    final date = ts is Timestamp ? ts.toDate() : DateTime.now();
     return PlannedOutfit(
-      id: json['id'] as String,
-      date: DateTime(d.year, d.month, d.day),
-      outfitId: json['outfitId'] as String,
-      ownerId: json['ownerId'] as String,
+      id: doc.id,
+      date: DateTime(date.year, date.month, date.day),
+      outfitId: d['outfitId'] as String? ?? '',
+      ownerId: d['ownerId'] as String? ?? '',
     );
   }
 }

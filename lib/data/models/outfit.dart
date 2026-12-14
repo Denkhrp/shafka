@@ -1,4 +1,6 @@
-/// Комплект: перелік посилань на речі гардероба.
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// Комплект — документ колекції `outfits` (посилання на речі — масив id).
 class Outfit {
   const Outfit({
     required this.id,
@@ -22,19 +24,22 @@ class Outfit {
         itemIds: itemIds ?? this.itemIds,
       );
 
-  Map<String, dynamic> toJson() => {
-        'id': id,
+  Map<String, dynamic> toFirestore() => {
         'name': name,
         'itemIds': itemIds,
         'ownerId': ownerId,
-        'createdAt': createdAt.toIso8601String(),
+        'createdAt': Timestamp.fromDate(createdAt),
       };
 
-  factory Outfit.fromJson(Map<String, dynamic> json) => Outfit(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        itemIds: List<String>.from(json['itemIds'] as List? ?? const []),
-        ownerId: json['ownerId'] as String,
-        createdAt: DateTime.parse(json['createdAt'] as String),
-      );
+  factory Outfit.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data() ?? const <String, dynamic>{};
+    final created = d['createdAt'];
+    return Outfit(
+      id: doc.id,
+      name: d['name'] as String? ?? '',
+      itemIds: List<String>.from(d['itemIds'] as List? ?? const []),
+      ownerId: d['ownerId'] as String? ?? '',
+      createdAt: created is Timestamp ? created.toDate() : DateTime.now(),
+    );
+  }
 }

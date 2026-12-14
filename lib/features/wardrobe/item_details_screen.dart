@@ -30,7 +30,7 @@ class ItemDetailsScreen extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop(); // спершу закриваємо картку, щоб не мигала «не знайдено»
     try {
-      await wardrobe.delete(item.id);
+      await wardrobe.delete(item); // документ Firestore + файл у Supabase Storage
       await outfits.removeItemEverywhere(item.id);
       AppSnackbar.showOn(messenger, 'Річ видалено');
     } catch (_) {
@@ -78,9 +78,23 @@ class ItemDetailsScreen extends StatelessWidget {
                         height: 240,
                         width: double.infinity,
                         color: bg,
-                        padding: const EdgeInsets.all(40),
-                        child: (item.photoUrl != null && item.photoUrl!.isNotEmpty)
-                            ? Image.network(item.photoUrl!, fit: BoxFit.cover)
+                        padding: EdgeInsets.all(item.hasPhoto ? 0 : 40),
+                        child: item.hasPhoto
+                            ? Image.network(
+                                item.photoUrl!,
+                                fit: BoxFit.cover,
+                                loadingBuilder: (context, child, progress) =>
+                                    progress == null
+                                        ? child
+                                        : const Center(
+                                            child: CircularProgressIndicator(
+                                                color: AppColors.primary)),
+                                errorBuilder: (_, __, ___) => Padding(
+                                  padding: const EdgeInsets.all(40),
+                                  child: ClothingSilhouette(
+                                      type: item.silhouette, background: bg),
+                                ),
+                              )
                             : ClothingSilhouette(
                                 type: item.silhouette, background: bg),
                       ),

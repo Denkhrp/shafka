@@ -1,13 +1,17 @@
+import 'dart:async';
+
 import '../data/models/outfit.dart';
-import '../data/repositories/outfit_repository.dart';
+import '../data/repositories/outfits_repository.dart';
 import 'safe_notifier.dart';
 
-/// Комплекти: завантаження, створення, редагування, видалення.
+/// Комплекти: підписка на Firestore, видалення, прибирання речі з комплектів.
+/// Створення й редагування — в OutfitEditorProvider.
 class OutfitsProvider extends SafeNotifier {
   OutfitsProvider(this._repo);
 
-  final OutfitRepository _repo;
+  final OutfitsRepository _repo;
 
+  StreamSubscription<List<Outfit>>? _sub;
   String? _ownerId;
   List<Outfit> _outfits = const [];
   LoadStatus _status = LoadStatus.idle;
@@ -15,10 +19,7 @@ class OutfitsProvider extends SafeNotifier {
 
   LoadStatus get status => _status;
   String? get error => _error;
-
-  /// Найновіші зверху.
-  List<Outfit> get outfits => [..._outfits]
-    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  List<Outfit> get outfits => _outfits;
 
   Outfit? byId(String? id) {
     for (final o in _outfits) {
@@ -29,6 +30,8 @@ class OutfitsProvider extends SafeNotifier {
 
   void attachOwner(String? uid) {
     if (uid == _ownerId) return;
+    _sub?.cancel();
+    _sub = null;
     _ownerId = uid;
     _outfits = const [];
     _error = null;
@@ -37,61 +40,64 @@ class OutfitsProvider extends SafeNotifier {
       Future.microtask(notifyListeners);
     } else {
       _status = LoadStatus.loading;
-      Future.microtask(load);
+      Future.microtask(_subscribe);
     }
   }
 
-  Future<void> load() async {
+  void _subscribe([Completer<void>? firstEvent]) {
     final owner = _ownerId;
     if (owner == null) return;
-    if (_outfits.isEmpty) _status = LoadStatus.loading;
-    _error = null;
-    notifyListeners();
-    try {
-      final data = await _repo.fetchAll(owner);
-      if (owner != _ownerId) return;
-      _outfits = data;
-      _status = LoadStatus.ready;
-    } catch (_) {
-      if (owner != _ownerId) return;
-      _status = LoadStatus.error;
-      _error = 'Не вдалося завантажити комплекти. Спробуйте ще раз.';
+    _sub?.cancel();
+    void done() {
+      if (firstEvent != null && !firstEvent.isCompleted) firstEvent.complete();
     }
-    notifyListeners();
+
+    _sub = _repo.watchOutfits(owner).listen(
+      (data) {
+        if (owner != _ownerId) return;
+        _outfits = data;
+        _status = LoadStatus.ready;
+        _error = null;
+        notifyListeners();
+        done();
+      },
+      onError: (Object _) {
+        if (owner != _ownerId) return;
+        _status = LoadStatus.error;
+        _error = 'Не вдалося завантажити комплекти. Спробуйте ще раз.';
+        notifyListeners();
+        done();
+      },
+    );
   }
 
-  Future<void> add(Outfit outfit) => _commit([outfit, ..._outfits]);
-
-  Future<void> update(Outfit outfit) =>
-      _commit([for (final o in _outfits) o.id == outfit.id ? outfit : o]);
-
-  Future<void> delete(String id) =>
-      _commit(_outfits.where((o) => o.id != id).toList());
-
-  /// Видалена з гардероба річ прибирається з усіх комплектів.
-  Future<void> removeItemEverywhere(String itemId) {
-    final changed = _outfits.any((o) => o.itemIds.contains(itemId));
-    if (!changed) return Future.value();
-    return _commit([
-      for (final o in _outfits)
-        o.itemIds.contains(itemId)
-            ? o.copyWith(itemIds: o.itemIds.where((i) => i != itemId).toList())
-            : o,
-    ]);
-  }
-
-  Future<void> _commit(List<Outfit> next) async {
-    final owner = _ownerId;
-    if (owner == null) throw StateError('Користувач не авторизований');
-    final previous = _outfits;
-    _outfits = next;
-    notifyListeners();
-    try {
-      await _repo.saveAll(owner, next);
-    } catch (_) {
-      _outfits = previous;
+  Future<void> load() {
+    if (_ownerId == null) return Future.value();
+    if (_outfits.isEmpty) {
+      _status = LoadStatus.loading;
       notifyListeners();
-      rethrow;
     }
+    final first = Completer<void>();
+    _subscribe(first);
+    return first.future.timeout(const Duration(seconds: 6), onTimeout: () {});
+  }
+
+  Future<void> delete(String id) => _repo.deleteOutfit(id);
+
+  /// Видалена з гардероба річ прибирається з усіх комплектів (одна пакетна операція).
+  Future<void> removeItemEverywhere(String itemId) {
+    final changed = _outfits
+        .where((o) => o.itemIds.contains(itemId))
+        .map((o) => o.copyWith(
+            itemIds: o.itemIds.where((i) => i != itemId).toList()))
+        .toList();
+    if (changed.isEmpty) return Future.value();
+    return _repo.updateMany(changed);
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 }

@@ -1,0 +1,80 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Читати й змінювати документ може лише його власник.
+    function isOwner() {
+      return signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Власник у новому документі не може бути підміненим.
+    function createsOwn() {
+      return signedIn() && request.resource.data.ownerId == request.auth.uid;
+    }
+
+    function ownerUnchanged() {
+      return request.resource.data.ownerId == resource.data.ownerId;
+    }
+
+    function validCategory(id) {
+      return id in ['top', 'bottom', 'dresses', 'shoes', 'accessories'];
+    }
+
+    function validItem() {
+      let d = request.resource.data;
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && validCategory(d.categoryId)
+        && d.seasons is list
+        && d.notes is string && d.notes.size() <= 500;
+    }
+
+    function validOutfit() {
+      let d = request.resource.data;
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && d.itemIds is list && d.itemIds.size() <= 30;
+    }
+
+    // Профіль: документ users/{uid} доступний лише своєму власнику.
+    match /users/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0;
+      allow delete: if false;
+    }
+
+    // Речі гардероба.
+    match /items/{itemId} {
+      allow read, delete: if isOwner();
+      allow create: if createsOwn() && validItem();
+      allow update: if isOwner() && ownerUnchanged() && validItem();
+    }
+
+    // Комплекти.
+    match /outfits/{outfitId} {
+      allow read, delete: if isOwner();
+      allow create: if createsOwn() && validOutfit();
+      allow update: if isOwner() && ownerUnchanged() && validOutfit();
+    }
+
+    // Заплановані образи: id документа = <uid>_<yyyy-MM-dd>  ->  один запис на день.
+    match /plannedOutfits/{planId} {
+      allow read, delete: if isOwner();
+      allow create: if createsOwn()
+        && planId.matches(request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.outfitId is string;
+      allow update: if isOwner() && ownerUnchanged()
+        && request.resource.data.outfitId is string;
+    }
+
+    // Усе інше заборонено.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

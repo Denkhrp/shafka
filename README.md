@@ -18,19 +18,28 @@
 - Analytics: DebugView (`adb shell setprop debug.firebase.analytics.app <applicationId>`), події: sign_up, login, logout, password_reset_requested, password_changed, profile_updated, screen_view.
 - Crashlytics: Профіль → «Згенерувати тестову помилку», перезапустіть застосунок — звіт з'явиться в консолі за кілька хвилин (запускати без дебагера).
 
-## Структура (ЛР №5)
-lib/core        — theme, спільні віджети (widgets/), utils (validators, formatters), services
-lib/data        — models (Item, Outfit, PlannedOutfit, Weather, Category, UserProfile),
-                  local (LocalStorage на shared_preferences, LocalCollection), repositories, seed_data
-lib/domain      — outfit_suggester (підбір образу за погодою / випадково)
-lib/state       — Provider: AuthProvider, ProfileProvider, WardrobeProvider,
-                  OutfitsProvider, PlannerProvider, WeatherProvider
+## ЛР №8 (flavors, CI/CD): див. LAB8_SETUP.md
+
+```
+flutter run --flavor dev  -t lib/main_dev.dart  --dart-define=FLAVOR=dev
+flutter run --flavor prod -t lib/main_prod.dart --dart-define=FLAVOR=prod
+```
+
+## ЛР №7: Firestore, Supabase Storage, Open-Meteo
+
+Налаштування перед запуском:
+1. Firebase Console -> Firestore Database -> Create database; вкладка Rules -> вставити `firestore.rules` -> Publish.
+2. Supabase -> новий проєкт -> SQL Editor -> виконати `supabase_storage_policies.sql`.
+3. У `lib/core/config/supabase_config.dart` вписати Project URL та anon key (Project Settings -> API).
+4. `flutter pub get`.
+5. Android: у `android/app/src/main/AndroidManifest.xml` має бути
+   `<uses-permission android:name="android.permission.INTERNET"/>`; якщо збірка скаржиться на minSdk,
+   виставити `minSdk = 23` у `android/app/build.gradle`.
+   iOS: у `ios/Runner/Info.plist` додати NSPhotoLibraryUsageDescription та NSCameraUsageDescription.
+
+## Структура
+lib/core        — config (Supabase), theme, widgets, utils (photo_picker), services
+lib/data        — models (Firestore-мапінг), repositories (Firestore, Supabase Storage, Open-Meteo)
+lib/domain      — outfit_suggester (правила ФВ-9)
+lib/state       — Provider: Auth, Profile, Wardrobe, Outfits, Planner, Weather + ItemEditor, OutfitEditor
 lib/features    — auth, profile, shell, wardrobe, outfits, calendar
-
-## Керування станом
-MultiProvider у main.dart. Дані (речі, комплекти, календар) завантажуються через
-ChangeNotifierProxyProvider<AuthProvider, …> окремо для кожного uid. Перший запуск —
-hardcoded seed, далі — локальний кеш (SharedPreferences). Налаштування (фільтр категорії,
-місто погоди) зберігаються в LocalStorage.
-
-Після `flutter pub get` запустіть `flutter analyze` — код писався без доступу до SDK.

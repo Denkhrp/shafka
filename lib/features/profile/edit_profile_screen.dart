@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/app_text.dart';
+import '../../core/utils/photo_picker.dart';
 import '../../core/utils/user_text.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
+import '../../data/repositories/photo_storage_repository.dart';
 import '../../state/profile_provider.dart';
 import '../auth/data/auth_failure.dart';
-import 'avatar_picker_sheet.dart';
 
-/// Редагування профілю: ім'я + фото з набору готових HTTPS-зображень.
-/// Зберігання виконує ProfileProvider.
+/// Редагування профілю: ім'я та фото (галерея / камера → Supabase Storage).
+/// Збереження виконує ProfileProvider.
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
 
@@ -24,8 +26,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   bool _initialised = false;
   String? _photoUrl;
-  late String _originalName;
-  String? _originalPhoto;
+  PickedPhoto? _newPhoto;
+  bool _removePhoto = false;
 
   @override
   void didChangeDependencies() {
@@ -33,11 +35,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     if (_initialised) return;
     _initialised = true;
     final profile = context.read<ProfileProvider>().profile;
-    _originalName = profile?.name ?? '';
-    _originalPhoto = profile?.photoUrl;
-    _name.text = _originalName;
+    _name.text = profile?.name ?? '';
     _email.text = profile?.email ?? '';
-    _photoUrl = _originalPhoto;
+    _photoUrl = profile?.photoUrl;
   }
 
   @override
@@ -47,51 +47,60 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.dispose();
   }
 
-  bool get _saving => context.read<ProfileProvider>().isSaving;
-
   Future<void> _pickPhoto() async {
-    final result = await showAvatarPicker(
-      context,
-      initials: initialsOf(_name.text),
-      selectedUrl: _photoUrl,
-    );
-    if (result == null) return;
-    setState(() => _photoUrl = result.isEmpty ? null : result);
+    final hasPhoto = _newPhoto != null ||
+        (!_removePhoto && _photoUrl != null && _photoUrl!.isNotEmpty);
+    final action = await showPhotoSourceSheet(context, canRemove: hasPhoto);
+    if (action == null || !mounted) return;
+    if (action == PhotoAction.remove) {
+      setState(() {
+        _newPhoto = null;
+        _removePhoto = true;
+      });
+      return;
+    }
+    try {
+      final photo = await pickPhoto(action);
+      if (photo != null && mounted) {
+        setState(() {
+          _newPhoto = photo;
+          _removePhoto = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        AppSnackbar.show(context, 'Не вдалося відкрити галерею або камеру.');
+      }
+    }
   }
 
   Future<void> _save() async {
-    if (_saving) return;
+    final profile = context.read<ProfileProvider>();
+    if (profile.isSaving) return;
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
 
-    final profile = context.read<ProfileProvider>();
-    final previousName = _originalName;
-    final previousPhoto = _originalPhoto;
     try {
-      await profile.updateProfile(name: _name.text, photoUrl: _photoUrl);
-      if (!mounted) return;
-      _originalName = _name.text.trim();
-      _originalPhoto = _photoUrl;
-      AppSnackbar.show(
-        context,
-        'Зміни збережено',
-        actionLabel: 'Скасувати',
-        onAction: () async {
-          // «Скасувати» повертає попередні значення.
-          try {
-            await profile.updateProfile(name: previousName, photoUrl: previousPhoto);
-            if (!mounted) return;
-            setState(() {
-              _name.text = previousName;
-              _photoUrl = previousPhoto;
-              _originalName = previousName;
-              _originalPhoto = previousPhoto;
-            });
-          } on AuthFailure catch (_) {}
-        },
+      await profile.updateProfile(
+        name: _name.text,
+        newPhoto: _newPhoto,
+        removePhoto: _removePhoto,
       );
+      if (!mounted) return;
+      setState(() {
+        _photoUrl = profile.profile?.photoUrl;
+        _newPhoto = null;
+        _removePhoto = false;
+      });
+      AppSnackbar.show(context, 'Зміни збережено');
     } on AuthFailure catch (e) {
       if (mounted) AppSnackbar.show(context, e.message);
+    } on PhotoStorageException catch (e) {
+      if (mounted) AppSnackbar.show(context, e.message);
+    } catch (_) {
+      if (mounted) {
+        AppSnackbar.show(context, 'Не вдалося зберегти. Спробуйте ще раз.');
+      }
     }
   }
 
@@ -113,13 +122,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           children: [
             UserAvatar(
               initials: initialsOf(_name.text),
-              imageUrl: _photoUrl,
+              imageBytes: _newPhoto?.bytes,
+              imageUrl: _removePhoto ? null : _photoUrl,
               size: 88,
               showCameraBadge: true,
             ),
             const SizedBox(height: 8),
             AppTextButton(
                 label: 'Змінити фото', onPressed: saving ? null : _pickPhoto),
+            if (saving && _newPhoto != null)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text('Завантаження фото\u2026', style: AppText.caption),
+              ),
             const SizedBox(height: 8),
             AppTextField(
               label: "Ім'я *",

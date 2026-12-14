@@ -4,14 +4,12 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/utils/formatters.dart';
-import '../../core/utils/id_generator.dart';
 import '../../core/widgets/widgets.dart';
-import '../../data/models/item.dart';
-import '../../data/models/outfit.dart';
+import '../../data/repositories/outfits_repository.dart';
 import '../../data/repositories/weather_repository.dart';
 import '../../domain/outfit_suggester.dart';
 import '../../state/auth_provider.dart';
-import '../../state/outfits_provider.dart';
+import '../../state/outfit_editor_provider.dart';
 import '../../state/safe_notifier.dart';
 import '../../state/planner_provider.dart';
 import '../../state/wardrobe_provider.dart';
@@ -19,21 +17,36 @@ import '../../state/weather_provider.dart';
 
 /// «Підбір образу» (екрани 15 і 16): режими «За погодою» / «Випадково»,
 /// «Інший варіант», збереження комплекту та (за бажанням) додавання в календар.
-class OutfitSuggestionScreen extends StatefulWidget {
+class OutfitSuggestionScreen extends StatelessWidget {
   const OutfitSuggestionScreen({super.key, required this.date});
 
   final DateTime date;
 
   @override
-  State<OutfitSuggestionScreen> createState() => _OutfitSuggestionScreenState();
+  Widget build(BuildContext context) {
+    // Збереження комплекту виконує OutfitEditorProvider цього екрана.
+    return ChangeNotifierProvider(
+      create: (ctx) => OutfitEditorProvider(ctx.read<OutfitsRepository>()),
+      child: _SuggestionView(date: date),
+    );
+  }
 }
 
-class _OutfitSuggestionScreenState extends State<OutfitSuggestionScreen> {
+class _SuggestionView extends StatefulWidget {
+  const _SuggestionView({required this.date});
+
+  final DateTime date;
+
+  @override
+  State<_SuggestionView> createState() => _SuggestionViewState();
+}
+
+class _SuggestionViewState extends State<_SuggestionView> {
   late DateTime _date = dateOnly(widget.date);
   int _mode = 0; // 0 — за погодою, 1 — випадково
   int _seed = 0;
   bool _addToCalendar = true;
-  bool _saving = false;
+  Set<String>? _avoid; // склад попереднього варіанта
 
   @override
   void initState() {
@@ -60,7 +73,7 @@ class _OutfitSuggestionScreenState extends State<OutfitSuggestionScreen> {
     final city = await showChoiceSheet<String>(
       context,
       title: 'Місто',
-      options: WeatherRepository.cities,
+      options: kCities.map((c) => c.name).toList(),
       labelOf: (c) => c,
       selected: weather.city,
     );
@@ -72,40 +85,43 @@ class _OutfitSuggestionScreenState extends State<OutfitSuggestionScreen> {
     setState(() {
       _mode = mode;
       _seed = 0;
+      _avoid = null;
       _addToCalendar = mode == 0; // як у дизайні: для випадкового вимкнено
     });
   }
 
-  Future<void> _save(List<Item> suggested) async {
-    if (_saving || suggested.isEmpty) return;
-    final outfits = context.read<OutfitsProvider>();
+  Future<void> _save(OutfitSuggestion suggestion) async {
+    final editor = context.read<OutfitEditorProvider>();
+    if (editor.isBusy || !suggestion.isComplete) return;
     final planner = context.read<PlannerProvider>();
-    final ownerId = context.read<AuthProvider>().uid ?? 'local';
+    final ownerId = context.read<AuthProvider>().uid;
+    if (ownerId == null) return;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
 
-    setState(() => _saving = true);
-    try {
-      final outfit = Outfit(
-        id: IdGenerator.next(),
-        name: _mode == 0
-            ? 'Образ за погодою, ${dayMonth(_date)}'
-            : 'Випадковий образ, ${dayMonth(_date)}',
-        itemIds: suggested.map((i) => i.id).toList(),
-        ownerId: ownerId,
-        createdAt: DateTime.now(),
-      );
-      await outfits.add(outfit);
-      if (_addToCalendar) await planner.plan(_date, outfit.id);
-      navigator.popUntil((route) => route.isFirst);
-      AppSnackbar.showOn(messenger, 'Комплект збережено');
-    } catch (_) {
+    final outfit = await editor.save(
+      ownerId: ownerId,
+      name: _mode == 0
+          ? 'Образ за погодою, ${dayMonth(_date)}'
+          : 'Випадковий образ, ${dayMonth(_date)}',
+      itemIds: suggestion.items.map((i) => i.id).toList(),
+    );
+    if (outfit == null) {
       if (mounted) {
-        AppSnackbar.show(context, 'Не вдалося зберегти. Спробуйте ще раз.');
+        AppSnackbar.show(context,
+            editor.errorMessage ?? 'Не вдалося зберегти. Спробуйте ще раз.');
       }
-    } finally {
-      if (mounted) setState(() => _saving = false);
+      return;
     }
+    try {
+      if (_addToCalendar) await planner.plan(_date, outfit.id);
+    } catch (_) {
+      AppSnackbar.showOn(messenger, 'Комплект збережено, але не додано в календар.');
+      navigator.popUntil((route) => route.isFirst);
+      return;
+    }
+    navigator.popUntil((route) => route.isFirst);
+    AppSnackbar.showOn(messenger, 'Комплект збережено');
   }
 
   @override
@@ -115,11 +131,14 @@ class _OutfitSuggestionScreenState extends State<OutfitSuggestionScreen> {
     final weather = weatherState.weather;
     final useWeather = _mode == 0 && weather != null;
 
-    final suggested = OutfitSuggester.suggest(
+    final suggestion = OutfitSuggester.suggest(
       items: wardrobe.items,
       seed: _seed,
       weather: useWeather ? weather : null,
+      avoid: _avoid,
     );
+    final suggested = suggestion.items;
+    final saving = context.watch<OutfitEditorProvider>().isBusy;
     final columns = suggested.length == 4 ? 2 : 3;
 
     return Scaffold(
@@ -185,6 +204,18 @@ class _OutfitSuggestionScreenState extends State<OutfitSuggestionScreen> {
                             ? 'Додайте більше речей у гардероб'
                             : '${pluralThings(suggested.length)} пасують одна до одної',
                         style: AppText.caption),
+                    if (suggestion.missing.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      InfoBanner(
+                        type: BannerType.warning,
+                        title: 'Не вистачає речей',
+                        message:
+                            'Для повного образу бракує: ${suggestion.missing.map((m) => m.toLowerCase()).join(', ')}. Додайте їх у гардероб.',
+                      ),
+                    ] else if (suggested.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(suggestion.explanation, style: AppText.caption),
+                    ],
                     const SizedBox(height: 12),
                     if (suggested.isNotEmpty)
                       GridView.builder(
@@ -226,13 +257,16 @@ class _OutfitSuggestionScreenState extends State<OutfitSuggestionScreen> {
                     icon: Icons.refresh,
                     onPressed: suggested.isEmpty
                         ? null
-                        : () => setState(() => _seed++),
+                        : () => setState(() {
+                              _avoid = suggestion.ids; // інша комбінація
+                              _seed++;
+                            }),
                   ),
                   const SizedBox(height: 8),
                   PrimaryButton(
                     label: 'Зберегти комплект',
-                    isLoading: _saving,
-                    onPressed: suggested.isEmpty ? null : () => _save(suggested),
+                    isLoading: saving,
+                    onPressed: suggestion.isComplete ? () => _save(suggestion) : null,
                   ),
                   const SizedBox(height: 8),
                   SizedBox(

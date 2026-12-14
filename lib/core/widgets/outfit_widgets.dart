@@ -43,11 +43,27 @@ class OutfitCollage extends StatelessWidget {
                   SizedBox(
                     width: side,
                     height: side,
-                    child: ClothingSilhouette(
-                      type: it.silhouette,
-                      background: background,
-                      color: it.silhouette.previewColor,
-                    ),
+                    child: it.hasPhoto
+                        ? Padding(
+                            padding: const EdgeInsets.all(3),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: Image.network(
+                                it.photoUrl!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => ClothingSilhouette(
+                                  type: it.silhouette,
+                                  background: background,
+                                  color: it.silhouette.previewColor,
+                                ),
+                              ),
+                            ),
+                          )
+                        : ClothingSilhouette(
+                            type: it.silhouette,
+                            background: background,
+                            color: it.silhouette.previewColor,
+                          ),
                   ),
               ],
             ),
@@ -179,10 +195,21 @@ class ItemTile extends StatelessWidget {
         child: Stack(
           children: [
             Positioned.fill(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: ClothingSilhouette(type: item.silhouette, background: bg),
-              ),
+              child: item.hasPhoto
+                  ? Image.network(
+                      item.photoUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: ClothingSilhouette(
+                            type: item.silhouette, background: bg),
+                      ),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: ClothingSilhouette(
+                          type: item.silhouette, background: bg),
+                    ),
             ),
             if (label != null)
               Positioned(
