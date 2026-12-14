@@ -310,7 +310,7 @@ class _PlannedCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Icon(skyIcon(weather!.sky),
+                      Icon(skyIcon(weather.sky),
                           size: 16, color: AppColors.onSurface),
                       const SizedBox(width: 6),
                       Text(weather.temperatureLabel,
