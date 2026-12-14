@@ -66,14 +66,17 @@ jobs:
         run: flutter test
 
       - name: Збірка APK (${{ env.FLAVOR }})
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           flutter build apk --release \
-            --flavor ${{ env.FLAVOR }} \
-            -t lib/main_${{ env.FLAVOR }}.dart \
-            --dart-define=FLAVOR=${{ env.FLAVOR }} \
-            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} \
-            --build-number=${{ github.run_number }}
+            --flavor "${{ env.FLAVOR }}" \
+            -t "lib/main_${{ env.FLAVOR }}.dart" \
+            --dart-define=FLAVOR="${{ env.FLAVOR }}" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY
+            --build-number="${{ github.run_number }}"
 
       - name: Збереження APK як артефакту
         uses: actions/upload-artifact@v4
